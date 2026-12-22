@@ -60,7 +60,7 @@ Screens are rendered from the real widgets with demo data (`flutter test screens
 - **Local first.** Every edit is written to SQLite and the outbox in one transaction. The UI only reads from the database, so it never waits on the network.
 - **One outbox entry per job.** The payload is worked out at send time as `diff(base, data)`, so ten quick edits go out as one request.
 - **Idempotency keys.** A retry reuses the same key. If the server saved a change but the response got lost, the retry gets the original answer back instead of applying it twice. Flaky mode in the simulator loses responses on purpose to prove this.
-- **Backoff with jitter.** Failures wait `random(10%..100%) × min(cap, 2s × 2^n)`, so a hundred phones coming back online don't all retry in the same second. After 8 tries an item is parked as failed until you tap retry.
+- **Backoff with jitter.** Failures wait `random(10%..100%) × min(cap, 2s × 2^n)`, so a hundred phones coming back online don't all retry in the same second. After 8 tries an item is parked as failed until you tap retry. Being offline doesn't count as a try, so those edits go out on their own when the network is back.
 - **Optimistic concurrency.** Every push says which version it started from. If someone else got there first, the server answers 409 with its copy.
 - **Field-level 3-way merge.** Using the base copy, each field is checked on its own: changed only here, only there, or on both sides. Only the last case needs a human.
 - **Files first.** A job is never pushed while a photo it points to is still uploading.
@@ -116,10 +116,10 @@ curl -X POST localhost:8080/admin/edit/JOB-1042 -d '{"notes":"Office: bring the 
 
 ## ✅ Quality
 
-70 automated tests, all run on every push by GitHub Actions:
+72 automated tests, all run on every push by GitHub Actions:
 
 - **Sync core (32):** merge rules, diff/apply, backoff bounds and jitter, server versioning, idempotency, delta pull, snapshots
-- **Sync engine (24):** offline queue, coalescing, auto-merge, conflicts and resolution, backoff and giving up, lost responses on a flaky network, edits during an in-flight push, photo ordering, plus the real HTTP server over a socket
+- **Sync engine (26):** offline queue, coalescing, auto-merge, conflicts and resolution, backoff and giving up, lost responses on a flaky network, edits during an in-flight push, photo ordering, plus the real HTTP server over a socket
 - **Widgets (7):** jobs list, offline banner, checklist saves, conflict flow, sync screen, photo capture, network sheet
 - **Server (7):** routes, 409 on stale versions, bad input, uploads
 

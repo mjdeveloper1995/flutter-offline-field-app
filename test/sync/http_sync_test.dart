@@ -74,15 +74,15 @@ void main() {
     expect(remote['notes'], 'Office: lift key with guard');
   });
 
-  test('server down is a retryable failure', () async {
+  test('an unreachable server does not use up attempts', () async {
     await engine.run();
     await http.close(force: true);
     await repo.update('JOB-1045', {'status': 'done'});
     final report = await engine.run();
-    expect(report.failed, 1);
+    expect(report.offline, isTrue);
     final entry = (await db.select(db.outbox).get()).single;
     expect(entry.state, 'pending');
-    expect(entry.lastError, contains('Network error'));
+    expect(entry.attempts, 0);
   });
 }
 

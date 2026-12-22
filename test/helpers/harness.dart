@@ -37,7 +37,7 @@ class Harness {
     files = MemoryFileStore();
     repo = JobRepository(db, files, clock: clock.call);
     api = SimulatedNetworkApi(
-      InMemorySyncApi(server),
+      _ServerErrors(InMemorySyncApi(server), () => serverErrors),
       mode: () => mode,
       random: Random(seed),
       latency: false,
@@ -60,6 +60,9 @@ class Harness {
   late final SyncEngine engine;
   NetworkMode mode = NetworkMode.online;
 
+  /// Makes every push fail with a 503.
+  bool serverErrors = false;
+
   Future<SyncReport> sync() => engine.run();
 
   Future<void> syncUntilIdle({int maxRuns = 30}) async {
@@ -76,4 +79,22 @@ class Harness {
   Uint8List bytes(int n) => Uint8List.fromList(List.filled(n, 7));
 
   Future<void> close() => db.close();
+}
+
+class _ServerErrors implements SyncApi {
+  _ServerErrors(this.inner, this.failing);
+  final SyncApi inner;
+  final bool Function() failing;
+
+  @override
+  Future<PushResult> push(PushRequest request) => failing()
+      ? throw const TransientSyncException('HTTP 503')
+      : inner.push(request);
+
+  @override
+  Future<PullResponse> pull(int cursor) => inner.pull(cursor);
+
+  @override
+  Future<void> uploadFile(String id, Uint8List bytes) =>
+      inner.uploadFile(id, bytes);
 }

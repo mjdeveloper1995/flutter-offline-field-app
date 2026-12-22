@@ -95,7 +95,7 @@ void main() {
     await h.dispose(tester);
   });
 
-  testWidgets('sync screen lists the outbox and failed items', (tester) async {
+  testWidgets('sync screen lists what is waiting to be sent', (tester) async {
     await tester.runAsync(h.sync);
     h.mode = NetworkMode.offline;
     final repo = h.container.read(jobRepositoryProvider);
@@ -104,7 +104,8 @@ void main() {
 
     await h.pump(tester, location: '/sync');
     expect(find.text('Lift maintenance'), findsOneWidget);
-    expect(find.textContaining('try 2'), findsOneWidget);
+    // Offline is not a failed attempt, so it is still ready to go.
+    expect(find.textContaining('ready to send'), findsOneWidget);
     expect(find.textContaining('1 job and 0 files waiting'), findsOneWidget);
     await h.dispose(tester);
   });

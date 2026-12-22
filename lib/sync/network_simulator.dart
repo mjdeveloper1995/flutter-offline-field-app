@@ -37,7 +37,7 @@ class SimulatedNetworkApi implements SyncApi {
   Future<T> _through<T>(Future<T> Function() call) async {
     switch (mode()) {
       case NetworkMode.offline:
-        throw const TransientSyncException('No network');
+        throw const NoConnectionException();
       case NetworkMode.online:
         if (latency) await _delay(120, 350);
         return call();

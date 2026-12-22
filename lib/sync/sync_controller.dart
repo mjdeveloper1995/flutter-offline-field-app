@@ -86,7 +86,13 @@ class SyncController extends Notifier<SyncStatus> {
             : ref.read(clockProvider)(),
         lastReport: report,
       );
-      await _armRetry(engine);
+      if (report.offline) {
+        // Due items stay due while offline, so a retry timer would spin.
+        // The network coming back or the next poll picks them up.
+        _retry?.cancel();
+      } else {
+        await _armRetry(engine);
+      }
       return report;
     } catch (_) {
       if (ref.mounted) state = state.copyWith(syncing: false);

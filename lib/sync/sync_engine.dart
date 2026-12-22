@@ -17,6 +17,9 @@ class SyncReport {
   int failed = 0;
   bool offline = false;
 
+  /// Something was ready to send but there was no connection.
+  bool waiting = false;
+
   bool get didSomething =>
       uploaded + pushed + pulled + autoMerged + conflicts + failed > 0;
 
@@ -50,6 +53,9 @@ class SyncEngine {
 
   Future<SyncReport>? _running;
 
+  /// So a long offline stretch adds one line to the log, not one per pass.
+  bool _loggedOffline = false;
+
   /// Runs a sync pass, or joins the one already running.
   Future<SyncReport> run() =>
       _running ??= _run().whenComplete(() => _running = null);
@@ -59,12 +65,22 @@ class SyncEngine {
     await _uploadFiles(report);
     if (!report.offline) await _pushJobs(report);
     if (!report.offline) await _pull(report);
+    if (report.offline) {
+      if (report.waiting && !_loggedOffline) {
+        _loggedOffline = true;
+        await db.log(
+          'warn',
+          'Offline. Changes stay queued and go out when the network is back.',
+          _clock(),
+        );
+      }
+      return report;
+    }
+    _loggedOffline = false;
     if (report.didSomething) {
       await db.log(
-        report.failed > 0 || report.offline ? 'warn' : 'ok',
-        report.offline
-            ? 'Offline. Changes stay queued and retry on their own.'
-            : 'Sync done: $report',
+        report.failed > 0 ? 'warn' : 'ok',
+        'Sync done: $report',
         _clock(),
       );
     }
@@ -107,12 +123,13 @@ class SyncEngine {
           const UploadsCompanion(state: Value('done'), lastError: Value(null)),
         );
         report.uploaded++;
+      } on NoConnectionException {
+        // Not the upload's fault: leave it due for when the network is back.
+        report.offline = true;
+        report.waiting = true;
+        return;
       } on TransientSyncException catch (e) {
         await _uploadFailed(upload, e.message, report);
-        if (e.message == 'No network') {
-          report.offline = true;
-          return;
-        }
       } on Exception catch (e) {
         await _uploadFailed(upload, e.toString(), report, permanent: true);
       }
@@ -192,12 +209,13 @@ class SyncEngine {
             idempotencyKey: entry.idempotencyKey,
           ),
         );
+      } on NoConnectionException {
+        // Not the edit's fault: leave it due for when the network is back.
+        report.offline = true;
+        report.waiting = true;
+        return;
       } on TransientSyncException catch (e) {
         await _pushFailed(entry, e.message, report);
-        if (e.message == 'No network') {
-          report.offline = true;
-          return;
-        }
         continue;
       } on PermanentSyncException catch (e) {
         await _pushFailed(entry, e.message, report, permanent: true);
@@ -267,15 +285,13 @@ class SyncEngine {
         nextAttemptAt: Value(_clock().add(backoff.delayFor(attempts))),
       ),
     );
-    if (error != 'No network') {
-      await db.log(
-        dead ? 'error' : 'warn',
-        dead
-            ? '${entry.jobId}: gave up after $attempts tries ($error)'
-            : '${entry.jobId}: $error, retry #$attempts scheduled',
-        _clock(),
-      );
-    }
+    await db.log(
+      dead ? 'error' : 'warn',
+      dead
+          ? '${entry.jobId}: gave up after $attempts tries ($error)'
+          : '${entry.jobId}: $error, retry #$attempts scheduled',
+      _clock(),
+    );
     report.failed++;
   }
 
@@ -286,8 +302,10 @@ class SyncEngine {
     final PullResponse response;
     try {
       response = await api.pull(cursor);
-    } on TransientSyncException catch (e) {
-      if (e.message == 'No network') report.offline = true;
+    } on NoConnectionException {
+      report.offline = true;
+      return;
+    } on TransientSyncException {
       return;
     } on PermanentSyncException {
       return;
