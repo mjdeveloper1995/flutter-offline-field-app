@@ -2,14 +2,14 @@
 
 # 📋 FieldLog
 
-**An offline-first field inspection app in Flutter, with a sync engine written by hand: outbox, retries, field-level merge and a conflict screen.**
+**An offline-first field inspection app in Flutter, built on [field_sync](https://pub.dev/packages/field_sync): outbox, retries, field-level merge and a conflict screen.**
 
 [![CI](https://github.com/mjdeveloper1995/flutter-offline-field-app/actions/workflows/ci.yml/badge.svg)](https://github.com/mjdeveloper1995/flutter-offline-field-app/actions/workflows/ci.yml)
 ![Flutter](https://img.shields.io/badge/Flutter-3.50-02569B?logo=flutter&logoColor=white)
 ![Dart](https://img.shields.io/badge/Dart-3.14-0175C2?logo=dart&logoColor=white)
 ![Riverpod](https://img.shields.io/badge/Riverpod-3-0F766E)
 ![Drift](https://img.shields.io/badge/Drift-SQLite-0E7490)
-![Tests](https://img.shields.io/badge/tests-70-10B981)
+![Tests](https://img.shields.io/badge/tests-26-10B981)
 ![License](https://img.shields.io/badge/license-MIT-7c3aed)
 
 </div>
@@ -51,14 +51,14 @@ Screens are rendered from the real widgets with demo data (`flutter test screens
 ## 🔄 How sync works
 
 ```
- tap / type ──► Drift (SQLite) ──► outbox row ──► SyncEngine ──► server
-                 data  = what you see             1. upload files
-                 base  = last server copy         2. push diff(base, data)
-                 version                          3. pull changes since cursor
+ tap / type ──► field_sync ──► SQLite ──► sync ──► server
+                                          1. upload files
+                                          2. push the changed fields
+                                          3. pull changes since the cursor
 ```
 
-- **Local first.** Every edit is written to SQLite and the outbox in one transaction. The UI only reads from the database, so it never waits on the network.
-- **One outbox entry per job.** The payload is worked out at send time as `diff(base, data)`, so ten quick edits go out as one request.
+- **Local first.** Every edit is written to SQLite right away. The UI only reads from the database, so it never waits on the network.
+- **One outbox entry per job.** Only the changed fields are sent, and ten quick edits go out as one request.
 - **Idempotency keys.** A retry reuses the same key. If the server saved a change but the response got lost, the retry gets the original answer back instead of applying it twice. Flaky mode in the simulator loses responses on purpose to prove this.
 - **Backoff with jitter.** Failures wait `random(10%..100%) × min(cap, 2s × 2^n)`, so a hundred phones coming back online don't all retry in the same second. After 8 tries an item is parked as failed until you tap retry. Being offline doesn't count as a try, so those edits go out on their own when the network is back.
 - **Optimistic concurrency.** Every push says which version it started from. If someone else got there first, the server answers 409 with its copy.
@@ -66,20 +66,20 @@ Screens are rendered from the real widgets with demo data (`flutter test screens
 - **Files first.** A job is never pushed while a photo it points to is still uploading.
 - **Delta pull.** The client keeps a cursor and only gets records changed since then.
 
-The protocol, merge and backoff live in a pure Dart package ([`packages/field_sync`](packages/field_sync)) that both the app and the server use, so there's one source of truth.
+The sync engine started in this app and is now its own package: [`field_sync`](https://pub.dev/packages/field_sync), with [`field_sync_drift`](https://pub.dev/packages/field_sync_drift) for the SQLite storage ([source](https://github.com/mjdeveloper1995/field_sync)). This repo shows how to use it in a full app: the HTTP transport, the conflict screen and a small server.
 
 ## 🏗️ Architecture
 
 ```
 lib/
 ├── core/          # theme, router (go_router), formatting
-├── data/          # Drift database, Job model, JobRepository, FileStore
-├── sync/          # SyncEngine, SyncController (when to sync), HTTP API, network simulator
+├── data/          # Job model, JobRepository, FileStore, Drift database for files and the activity log
+├── sync/          # HTTP transport, SyncController, activity log, network modes
 ├── services/      # GPS (geolocator), camera (image_picker)
 ├── features/      # jobs, job_detail, outbox (sync screen), conflicts, network sheet
 └── providers.dart # Riverpod wiring
-packages/field_sync/  # pure Dart: protocol, 3-way merge, backoff, in-memory server
-server/               # tiny shelf server using field_sync
+packages/field_log_demo/  # demo jobs, shared by the app and the server
+server/                   # tiny shelf server using field_sync
 ```
 
 - **State:** Riverpod 3 (`Notifier`, `StreamProvider`, overrides for tests)
@@ -116,16 +116,16 @@ curl -X POST localhost:8080/admin/edit/JOB-1042 -d '{"notes":"Office: bring the 
 
 ## ✅ Quality
 
-72 automated tests, all run on every push by GitHub Actions:
+26 automated tests, all run on every push by GitHub Actions:
 
-- **Sync core (32):** merge rules, diff/apply, backoff bounds and jitter, server versioning, idempotency, delta pull, snapshots
-- **Sync engine (26):** offline queue, coalescing, auto-merge, conflicts and resolution, backoff and giving up, lost responses on a flaky network, edits during an in-flight push, photo ordering, plus the real HTTP server over a socket
-- **Widgets (7):** jobs list, offline banner, checklist saves, conflict flow, sync screen, photo capture, network sheet
-- **Server (7):** routes, 409 on stale versions, bad input, uploads
+- **Widgets (8):** jobs list, offline banner, checklist saves, conflict flow, a job deleted by the office, sync screen, photo capture, network sheet
+- **Sync (10):** the job repository, network modes, and the HTTP transport against the real server over a socket
+- **Server (8):** routes, 409 on stale versions, bad input, uploads
+
+The engine has its own tests in the [`field_sync` repo](https://github.com/mjdeveloper1995/field_sync), including random edits from three users on a bad network.
 
 ```bash
 flutter analyze && flutter test
-cd packages/field_sync && dart test
 cd server && dart test
 ```
 

@@ -4,9 +4,10 @@ packages:
   field_sync:
     dependency: "direct main"
     description:
-      path: "../../../field_sync/packages/field_sync"
-      relative: true
-    source: path
+      name: field_sync
+      sha256: "6a3baa7193d997bb4adcbb2a8e8a8f31c8f62d2d999b394c84aa751687a7f614"
+      url: "https://pub.dev"
+    source: hosted
     version: "0.1.0"
   lints:
     dependency: "direct dev"
