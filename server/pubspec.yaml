@@ -1,5 +1,5 @@
 name: field_log_server
-description: Tiny sync server for FieldLog, built on shelf and the shared field_sync package.
+description: Tiny sync server for FieldLog, built on shelf and field_sync.
 version: 1.0.0
 publish_to: none
 
@@ -7,8 +7,9 @@ environment:
   sdk: ^3.10.0
 
 dependencies:
-  field_sync:
-    path: ../packages/field_sync
+  field_sync: ^0.1.0
+  field_log_demo:
+    path: ../packages/field_log_demo
   shelf: ^1.4.0
   shelf_router: ^1.1.0
 

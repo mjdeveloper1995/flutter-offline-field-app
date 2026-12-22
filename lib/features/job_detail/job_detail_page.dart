@@ -1,3 +1,4 @@
+import 'package:field_log_demo/field_log_demo.dart';
 import 'package:field_sync/field_sync.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -295,9 +296,9 @@ class _PhotoRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ids = (job.answer(item) as List? ?? const []).cast<String>();
-    final uploads = {
-      for (final u in ref.watch(uploadsProvider).value ?? const [])
-        u.id: u.state,
+    final waiting = {
+      for (final q in ref.watch(queueProvider).value ?? const <QueueItem>[])
+        ?q.fileId: q,
     };
     final files = ref.watch(fileStoreProvider);
     final scheme = Theme.of(context).colorScheme;
@@ -333,9 +334,9 @@ class _PhotoRow extends ConsumerWidget {
                       radius: 11,
                       backgroundColor: Colors.black54,
                       child: Icon(
-                        uploads[id] == 'pending'
+                        waiting[id]?.hasFailed == false
                             ? Icons.cloud_upload_rounded
-                            : uploads[id] == 'dead'
+                            : waiting[id] != null
                             ? Icons.error_outline_rounded
                             : Icons.cloud_done_rounded,
                         size: 14,

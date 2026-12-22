@@ -1,4 +1,18 @@
-import 'record.dart';
+/// Demo jobs shared by the FieldLog app and its server.
+library;
+
+import 'package:field_sync/field_sync.dart';
+import 'package:field_sync/testing.dart';
+
+/// The collection that holds the jobs.
+const jobsCollection = 'jobs';
+
+/// Puts the demo jobs on an empty [server].
+void seedDemoJobs(InMemorySyncServer server, DateTime now) {
+  demoJobs(
+    now,
+  ).forEach((id, fields) => server.edit(jobsCollection, id, fields));
+}
 
 /// Checklist item types the app knows how to render.
 abstract final class ItemType {
@@ -15,7 +29,6 @@ Map<String, Object?> _item(String id, String label, String type) => {
 };
 
 Fields _job({
-  required String id,
   required String title,
   required String customer,
   required String site,
@@ -26,7 +39,6 @@ Fields _job({
   String status = 'todo',
   Fields answers = const {},
 }) => {
-  'id': id,
   'title': title,
   'customer': customer,
   'site': site,
@@ -38,8 +50,8 @@ Fields _job({
   for (final e in answers.entries) 'a.${e.key}': e.value,
 };
 
-/// Realistic demo jobs, scheduled around [now].
-List<Fields> demoJobs(DateTime now) {
+/// Realistic demo jobs by id, scheduled around [now].
+Map<String, Fields> demoJobs(DateTime now) {
   final today = DateTime(now.year, now.month, now.day);
   DateTime at(int dayOffset, int hour, [int minute = 0]) =>
       today.add(Duration(days: dayOffset, hours: hour, minutes: minute));
@@ -73,9 +85,8 @@ List<Fields> demoJobs(DateTime now) {
     _item('remarks', 'Remarks', ItemType.text),
   ];
 
-  return [
-    _job(
-      id: 'JOB-1042',
+  return {
+    'JOB-1042': _job(
       title: 'Rooftop solar inspection',
       customer: 'Sunrise Apartments',
       site: 'Tower B roof',
@@ -86,8 +97,7 @@ List<Fields> demoJobs(DateTime now) {
       status: 'in_progress',
       answers: {'panels_clean': true},
     ),
-    _job(
-      id: 'JOB-1043',
+    'JOB-1043': _job(
       title: 'Fire safety audit',
       customer: 'Lotus Business Park',
       site: 'Floors 1 to 4',
@@ -96,8 +106,7 @@ List<Fields> demoJobs(DateTime now) {
       priority: 'high',
       checklist: fire,
     ),
-    _job(
-      id: 'JOB-1044',
+    'JOB-1044': _job(
       title: 'Lift maintenance',
       customer: 'Shanti Residency',
       site: 'Lift 2, Block A',
@@ -106,8 +115,7 @@ List<Fields> demoJobs(DateTime now) {
       priority: 'normal',
       checklist: lift,
     ),
-    _job(
-      id: 'JOB-1045',
+    'JOB-1045': _job(
       title: 'DG set service',
       customer: 'City Care Hospital',
       site: 'Basement generator room',
@@ -116,8 +124,7 @@ List<Fields> demoJobs(DateTime now) {
       priority: 'normal',
       checklist: dg,
     ),
-    _job(
-      id: 'JOB-1046',
+    'JOB-1046': _job(
       title: 'Rooftop solar inspection',
       customer: 'Green Valley School',
       site: 'Main building roof',
@@ -126,8 +133,7 @@ List<Fields> demoJobs(DateTime now) {
       priority: 'low',
       checklist: solar,
     ),
-    _job(
-      id: 'JOB-1047',
+    'JOB-1047': _job(
       title: 'Fire safety audit',
       customer: 'Orbit Mall',
       site: 'Food court',
@@ -136,8 +142,7 @@ List<Fields> demoJobs(DateTime now) {
       priority: 'normal',
       checklist: fire,
     ),
-    _job(
-      id: 'JOB-1039',
+    'JOB-1039': _job(
       title: 'Lift maintenance',
       customer: 'Riverfront Offices',
       site: 'Lift 1',
@@ -153,5 +158,5 @@ List<Fields> demoJobs(DateTime now) {
         'remarks': 'All good. Rope wear within limits.',
       },
     ),
-  ];
+  };
 }

@@ -1,4 +1,4 @@
-import 'package:field_sync/field_sync.dart';
+import 'package:field_log_demo/field_log_demo.dart';
 import 'package:intl/intl.dart';
 
 import '../data/job.dart';

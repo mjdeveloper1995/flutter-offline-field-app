@@ -1,11 +1,11 @@
+import 'package:field_sync/field_sync.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
-import '../data/job.dart';
 import '../features/network/network_sheet.dart';
 import '../providers.dart';
-import '../sync/network_simulator.dart';
+import '../sync/network_mode.dart';
 
 class SyncBadge extends StatelessWidget {
   const SyncBadge(this.state, {super.key, this.compact = false});
@@ -74,7 +74,9 @@ class NetworkChip extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final mode = ref.watch(networkModeProvider);
-    final syncing = ref.watch(syncControllerProvider.select((s) => s.syncing));
+    final syncing = ref.watch(
+      syncControllerProvider.select((s) => s.isSyncing),
+    );
     final (icon, color) = switch (mode) {
       NetworkMode.online => (Icons.wifi_rounded, StatusColors.synced),
       NetworkMode.flaky => (Icons.network_check_rounded, StatusColors.pending),
@@ -123,16 +125,8 @@ class OfflineBanner extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final mode = ref.watch(networkModeProvider);
-    final pending = ref.watch(outboxProvider).value?.length ?? 0;
-    final uploads =
-        ref
-            .watch(uploadsProvider)
-            .value
-            ?.where((u) => u.state != 'done')
-            .length ??
-        0;
+    final waiting = ref.watch(queueProvider).value?.length ?? 0;
     if (mode != NetworkMode.offline) return const SizedBox.shrink();
-    final waiting = pending + uploads;
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),

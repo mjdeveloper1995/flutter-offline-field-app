@@ -16,7 +16,9 @@ class JobsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final jobs = ref.watch(jobsProvider);
     final now = ref.watch(clockProvider)();
-    final waiting = (ref.watch(outboxProvider).value?.length ?? 0);
+    final waiting =
+        ref.watch(queueProvider).value?.where((q) => q.fileId == null).length ??
+        0;
     final today = DateTime(now.year, now.month, now.day);
     final tomorrow = today.add(const Duration(days: 1));
 

@@ -8,7 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'core/router.dart';
 import 'core/theme.dart';
 import 'providers.dart';
-import 'sync/network_simulator.dart';
+import 'sync/network_mode.dart';
 
 class FieldLogApp extends ConsumerStatefulWidget {
   const FieldLogApp({

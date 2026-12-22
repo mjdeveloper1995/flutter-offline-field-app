@@ -5,10 +5,10 @@
 // Not part of the normal test run (it lives outside test/).
 import 'dart:io';
 
-import 'package:drift/drift.dart' show Value;
-import 'package:field_log/data/database.dart';
 import 'package:field_log/providers.dart';
-import 'package:field_log/sync/network_simulator.dart';
+import 'package:field_log/sync/network_mode.dart';
+import 'package:field_log_demo/field_log_demo.dart';
+import 'package:field_sync/field_sync.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -111,24 +111,37 @@ void main() {
     await run(tester, () async {
       final db = h.db;
       h.mode = NetworkMode.flaky;
-      await (db.update(
-        db.outbox,
-      )..where((o) => o.jobId.equals('JOB-1043'))).write(
-        OutboxCompanion(
-          attempts: const Value(2),
-          lastError: const Value('Request timed out'),
-          nextAttemptAt: Value(h.now.add(const Duration(seconds: 18))),
-        ),
-      );
-      await (db.update(
-        db.uploads,
-      )..where((u) => u.state.equals('pending'))).write(
-        UploadsCompanion(
-          attempts: const Value(1),
-          lastError: const Value('Connection reset, response lost'),
-          nextAttemptAt: Value(h.now.add(const Duration(seconds: 6))),
-        ),
-      );
+      await h.store.transaction(() async {
+        for (final row in await h.store.getPendingRecords()) {
+          if (row.ref.id != 'JOB-1043') continue;
+          await h.store.putRecord(
+            StoredRecord(
+              ref: row.ref,
+              version: row.version,
+              base: row.base,
+              local: row.local,
+              pending: PendingPush(
+                order: row.pending!.order,
+                attempts: 2,
+                lastError: 'Request timed out',
+                nextAttemptAt: h.now.add(const Duration(seconds: 18)),
+              ),
+            ),
+          );
+        }
+        for (final file in await h.store.getFiles()) {
+          await h.store.putFile(
+            StoredFile(
+              id: file.id,
+              ref: file.ref,
+              order: file.order,
+              attempts: 1,
+              lastError: 'Connection lost, no response',
+              nextAttemptAt: h.now.add(const Duration(seconds: 6)),
+            ),
+          );
+        }
+      });
       final t = h.now;
       await db.log(
         'ok',
@@ -160,7 +173,7 @@ void main() {
   testWidgets('04 conflict', (tester) async {
     await morning(tester);
     await run(tester, () async {
-      h.server.edit('JOB-1042', {
+      h.server.edit(jobsCollection, 'JOB-1042', {
         'a.remarks': 'Inverter firmware updated remotely.',
         'notes': 'Office: security has the roof key.',
       });

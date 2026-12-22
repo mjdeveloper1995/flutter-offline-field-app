@@ -1,5 +1,7 @@
 import 'package:field_log/data/job.dart';
-import 'package:field_log/sync/network_simulator.dart';
+import 'package:field_log/sync/network_mode.dart';
+import 'package:field_log_demo/field_log_demo.dart';
+import 'package:field_sync/field_sync.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -69,7 +71,10 @@ void main() {
     h.mode = NetworkMode.offline;
     final repo = h.container.read(jobRepositoryProvider);
     await tester.runAsync(() => repo.update('JOB-1042', {'a.output_kw': 41.2}));
-    h.server.edit('JOB-1042', {'a.output_kw': 38.5, 'notes': 'Office note'});
+    h.server.edit(jobsCollection, 'JOB-1042', {
+      'a.output_kw': 38.5,
+      'notes': 'Office note',
+    });
     h.mode = NetworkMode.online;
     await tester.runAsync(h.sync);
 
@@ -126,11 +131,28 @@ void main() {
     await tester.tap(find.text('Add'));
     await h.settle(tester);
 
-    final uploads = await tester.runAsync(
-      () => h.db.select(h.db.uploads).get(),
-    );
-    expect(uploads!.single.jobId, 'JOB-1043');
+    final files = await tester.runAsync(h.store.getFiles);
+    expect(files!.single.ref.id, 'JOB-1043');
     expect(find.byIcon(Icons.cloud_upload_rounded), findsWidgets);
+    await h.dispose(tester);
+  });
+
+  testWidgets('a job deleted by the office can be kept', (tester) async {
+    await tester.runAsync(h.sync);
+    final repo = h.container.read(jobRepositoryProvider);
+    await tester.runAsync(() => repo.update('JOB-1044', {'status': 'done'}));
+    h.server.delete(jobsCollection, 'JOB-1044');
+    await tester.runAsync(h.sync);
+
+    await h.pump(tester, location: '/job/JOB-1044/conflict');
+    await tester.tap(find.text('Keep the job'));
+    await h.settle(tester);
+    await h.settle(tester);
+
+    expect(find.text('Waiting to sync'), findsOneWidget);
+    final job = await tester.runAsync(() => repo.getJob('JOB-1044'));
+    expect(job!.conflict, isNull);
+    expect(job.status, JobStatus.done);
     await h.dispose(tester);
   });
 

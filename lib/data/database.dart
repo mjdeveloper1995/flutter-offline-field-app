@@ -2,57 +2,13 @@ import 'package:drift/drift.dart';
 
 part 'database.g.dart';
 
-/// Jobs as the device knows them.
-///
-/// [data] is what the user sees and edits. [base] is the last copy the
-/// server confirmed, at [version]. The difference between the two is
-/// exactly what still has to be pushed, so edits never get lost.
-@DataClassName('JobRow')
-class Jobs extends Table {
+/// Photos and signatures taken on this device. field_sync knows what still
+/// has to be uploaded; this remembers sizes and what is done, for the UI.
+@DataClassName('FileRow')
+class Files extends Table {
   TextColumn get id => text()();
-  TextColumn get data => text()();
-  TextColumn get base => text()();
-  IntColumn get version => integer()();
-
-  /// Server copy that clashed with local edits, waiting for the user.
-  TextColumn get conflict => text().nullable()();
-  DateTimeColumn get updatedAt => dateTime()();
-
-  @override
-  Set<Column> get primaryKey => {id};
-}
-
-/// One pending push per job. The payload is worked out at send time as
-/// diff(base, data), so many quick edits collapse into a single request.
-@DataClassName('OutboxRow')
-class Outbox extends Table {
-  TextColumn get jobId => text()();
-  TextColumn get idempotencyKey => text()();
-  IntColumn get attempts => integer().withDefault(const Constant(0))();
-  DateTimeColumn get nextAttemptAt => dateTime()();
-
-  /// `pending` or `dead` (gave up after too many attempts).
-  TextColumn get state => text().withDefault(const Constant('pending'))();
-  TextColumn get lastError => text().nullable()();
-  DateTimeColumn get createdAt => dateTime()();
-
-  @override
-  Set<Column> get primaryKey => {jobId};
-}
-
-/// Photos and signatures waiting to be uploaded. A job is only pushed
-/// once every file it points to is on the server.
-@DataClassName('UploadRow')
-class Uploads extends Table {
-  TextColumn get id => text()();
-  TextColumn get jobId => text()();
   IntColumn get bytes => integer()();
-  IntColumn get attempts => integer().withDefault(const Constant(0))();
-  DateTimeColumn get nextAttemptAt => dateTime()();
-
-  /// `pending`, `done` or `dead`.
-  TextColumn get state => text().withDefault(const Constant('pending'))();
-  TextColumn get lastError => text().nullable()();
+  BoolColumn get uploaded => boolean().withDefault(const Constant(false))();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -69,31 +25,29 @@ class SyncLog extends Table {
   TextColumn get message => text()();
 }
 
-class Meta extends Table {
-  TextColumn get key => text()();
-  TextColumn get value => text()();
-
-  @override
-  Set<Column> get primaryKey => {key};
-}
-
-@DriftDatabase(tables: [Jobs, Outbox, Uploads, SyncLog, Meta])
+/// The app's own data. Jobs live in field_sync's store, not here.
+@DriftDatabase(tables: [Files, SyncLog])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
   int get schemaVersion => 1;
 
-  Future<String?> readMeta(String key) async {
-    final row = await (select(
-      meta,
-    )..where((m) => m.key.equals(key))).getSingleOrNull();
-    return row?.value;
-  }
+  Future<void> addFile(String id, int bytes) =>
+      into(files).insert(FilesCompanion.insert(id: id, bytes: bytes));
 
-  Future<void> writeMeta(String key, String value) =>
-      into(meta)
-          .insertOnConflictUpdate(MetaCompanion.insert(key: key, value: value));
+  Future<void> markUploaded(String id) =>
+      (update(files)..where((f) => f.id.equals(id))).write(
+        const FilesCompanion(uploaded: Value(true)),
+      );
+
+  Stream<List<FileRow>> watchFiles() => select(files).watch();
+
+  Stream<List<SyncLogRow>> watchLog({int limit = 50}) =>
+      (select(syncLog)
+            ..orderBy([(l) => OrderingTerm.desc(l.id)])
+            ..limit(limit))
+          .watch();
 
   Future<void> log(String level, String message, DateTime at) async {
     await into(

@@ -1,0 +1,13 @@
+name: field_log_demo
+description: Demo jobs shared by the FieldLog app and its server.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ^3.10.0
+
+dependencies:
+  field_sync: ^0.1.0
+
+dev_dependencies:
+  lints: ^6.0.0
