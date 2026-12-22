@@ -160,12 +160,8 @@ void main() {
   });
 
   test('failed pushes back off and give up after max attempts', () async {
-    h.mode = NetworkMode.flaky;
-    // Flaky with failure rate 0.4 still succeeds sometimes, so force fails
-    // with a server-side error instead: push to a job the server lost.
-    h.mode = NetworkMode.online;
     await h.repo.update('J1', {'status': 'done'});
-    h.mode = NetworkMode.offline;
+    h.serverErrors = true;
     await h.sync();
     final entry = (await h.db.select(h.db.outbox).get()).single;
     expect(entry.attempts, 1);
@@ -176,18 +172,42 @@ void main() {
     expect((await h.db.select(h.db.outbox).get()).single.attempts, 1);
   });
 
+  test('being offline never uses up attempts', () async {
+    final photo = await h.repo.addFile('J2', h.bytes(10), field: 'a.photo');
+    await h.repo.update('J1', {'status': 'done'});
+    h.mode = NetworkMode.offline;
+    for (var i = 0; i < 20; i++) {
+      await h.sync();
+      h.clock.advance(const Duration(minutes: 10));
+    }
+    final entries = await h.db.select(h.db.outbox).get();
+    expect(entries.map((e) => (e.state, e.attempts)), [
+      ('pending', 0),
+      ('pending', 0),
+    ]);
+
+    final log = await h.repo.watchLog().first;
+    expect(log.where((l) => l.message.startsWith('Offline')), hasLength(1));
+
+    // Back online, everything goes out on its own.
+    h.mode = NetworkMode.online;
+    await h.sync();
+    expect(h.server['J1']!.fields['status'], 'done');
+    expect(h.server['J2']!.fields['a.photo'], [photo]);
+  });
+
   test(
     'a job that keeps failing is parked as failed, then retried on demand',
     () async {
       await h.repo.update('J1', {'status': 'done'});
-      h.mode = NetworkMode.offline;
+      h.serverErrors = true;
       for (var i = 0; i < 4; i++) {
         await h.sync();
         h.clock.advance(const Duration(minutes: 10));
       }
       expect((await h.repo.getJob('J1'))!.syncState, SyncState.failed);
 
-      h.mode = NetworkMode.online;
+      h.serverErrors = false;
       await h.sync();
       expect(
         h.server['J1']!.version,
@@ -273,7 +293,7 @@ void main() {
 
   test('nextRetryAt reports the earliest due item', () async {
     expect(await h.engine.nextRetryAt(), isNull);
-    h.mode = NetworkMode.offline;
+    h.serverErrors = true;
     await h.repo.update('J1', {'status': 'done'});
     await h.sync();
     final next = await h.engine.nextRetryAt();

@@ -58,6 +58,10 @@ class HttpSyncApi implements SyncApi {
     try {
       return await body();
     } on DioException catch (e) {
+      if (e.type == DioExceptionType.connectionError ||
+          e.type == DioExceptionType.connectionTimeout) {
+        throw NoConnectionException('Network error (${e.type.name})');
+      }
       final code = e.response?.statusCode;
       if (code != null &&
           code >= 400 &&

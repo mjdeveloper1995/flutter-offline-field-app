@@ -102,6 +102,14 @@ class TransientSyncException implements Exception {
   String toString() => message;
 }
 
+/// The request never reached the server because there is no connection.
+///
+/// Unlike other transient failures this says nothing about the request
+/// itself, so it must not count as a failed attempt.
+class NoConnectionException extends TransientSyncException {
+  const NoConnectionException([super.message = 'No network']);
+}
+
 /// The server refused the request for good (bad input, unknown record).
 /// Retrying the same request won't help.
 class PermanentSyncException implements Exception {
