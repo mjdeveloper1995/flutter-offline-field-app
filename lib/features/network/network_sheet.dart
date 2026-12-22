@@ -1,8 +1,9 @@
+import 'package:field_log_demo/field_log_demo.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../providers.dart';
-import '../../sync/network_simulator.dart';
+import '../../sync/network_mode.dart';
 
 Future<void> showNetworkSheet(BuildContext context) =>
     showModalBottomSheet<void>(
@@ -117,7 +118,7 @@ class _TeammateAction extends ConsumerWidget {
     title: Text(title),
     subtitle: Text(subtitle),
     onTap: () {
-      ref.read(demoServerProvider).edit('JOB-1042', changes);
+      ref.read(demoServerProvider).edit(jobsCollection, 'JOB-1042', changes);
       Navigator.of(context).pop();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(

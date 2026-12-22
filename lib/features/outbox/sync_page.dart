@@ -1,3 +1,4 @@
+import 'package:field_sync/field_sync.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,8 +6,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../data/database.dart';
+import '../../data/job.dart';
 import '../../providers.dart';
-import '../../sync/network_simulator.dart';
+import '../../sync/network_mode.dart';
 import '../../widgets/sync_widgets.dart';
 
 /// The outbox, upload queue and sync log: everything the engine is doing.
@@ -15,24 +17,32 @@ class SyncPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final outbox = ref.watch(outboxProvider).value ?? const <OutboxRow>[];
-    final uploads = ref.watch(uploadsProvider).value ?? const <UploadRow>[];
+    final queue = ref.watch(queueProvider).value ?? const <QueueItem>[];
+    final outbox = [
+      for (final item in queue)
+        if (item.fileId == null) item,
+    ];
+    final pendingUploads = [
+      for (final item in queue)
+        if (item.fileId != null) item,
+    ];
+    final files = {
+      for (final f in ref.watch(filesProvider).value ?? const <FileRow>[])
+        f.id: f,
+    };
     final log = ref.watch(syncLogProvider).value ?? const <SyncLogRow>[];
     final jobs = {
-      for (final j in ref.watch(jobsProvider).value ?? const []) j.id: j,
+      for (final j in ref.watch(jobsProvider).value ?? const <Job>[]) j.id: j,
     };
     final status = ref.watch(syncControllerProvider);
     final mode = ref.watch(networkModeProvider);
     final now = ref.watch(clockProvider)();
     final text = Theme.of(context).textTheme;
     final lastSyncAt =
-        status.lastSyncAt ??
+        status.lastCompletedAt ??
         log.where((l) => l.message.startsWith('Sync done')).firstOrNull?.at;
-    final pendingUploads = uploads.where((u) => u.state != 'done').toList();
-    final doneUploads = uploads.length - pendingUploads.length;
-    final hasDead =
-        outbox.any((o) => o.state == 'dead') ||
-        uploads.any((u) => u.state == 'dead');
+    final doneUploads = files.values.where((f) => f.uploaded).length;
+    final hasFailed = queue.any((item) => item.hasFailed);
 
     Widget section(String title, [Widget? trailing]) => Padding(
       padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
@@ -107,21 +117,23 @@ class SyncPage extends ConsumerWidget {
                       Expanded(
                         child: FilledButton.icon(
                           onPressed:
-                              status.syncing || mode == NetworkMode.offline
+                              status.isSyncing || mode == NetworkMode.offline
                               ? null
                               : () => ref
                                     .read(syncControllerProvider.notifier)
                                     .syncNow(),
                           icon: const Icon(Icons.sync_rounded),
-                          label: Text(status.syncing ? 'Syncing…' : 'Sync now'),
+                          label: Text(
+                            status.isSyncing ? 'Syncing…' : 'Sync now',
+                          ),
                         ),
                       ),
-                      if (hasDead) ...[
+                      if (hasFailed) ...[
                         const SizedBox(width: 8),
                         Expanded(
                           child: OutlinedButton.icon(
                             onPressed: () =>
-                                ref.read(jobRepositoryProvider).retryFailed(),
+                                ref.read(fieldSyncProvider).retryFailed(),
                             icon: const Icon(Icons.replay_rounded),
                             label: const Text('Retry failed'),
                           ),
@@ -142,23 +154,23 @@ class SyncPage extends ConsumerWidget {
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Card(
                   child: ListTile(
-                    onTap: () => context.go('/job/${o.jobId}'),
+                    onTap: () => context.go('/job/${o.ref.id}'),
                     leading: _StateDot(
-                      jobs[o.jobId]?.serverCopy != null
+                      jobs[o.ref.id]?.conflict != null
                           ? StatusColors.conflict
-                          : o.state == 'dead'
+                          : o.hasFailed
                           ? StatusColors.failed
                           : StatusColors.pending,
                     ),
-                    title: Text(jobs[o.jobId]?.title ?? o.jobId),
+                    title: Text(jobs[o.ref.id]?.title ?? o.ref.id),
                     subtitle: Text(
-                      jobs[o.jobId]?.serverCopy != null
-                          ? '${o.jobId} · waiting for you to resolve a conflict'
-                          : o.state == 'dead'
-                          ? '${o.jobId} · failed ${o.attempts}x: ${o.lastError}'
+                      jobs[o.ref.id]?.conflict != null
+                          ? '${o.ref.id} · waiting for you to resolve a conflict'
+                          : o.hasFailed
+                          ? '${o.ref.id} · failed ${o.attempts}x: ${o.lastError}'
                           : o.attempts == 0
-                          ? '${o.jobId} · ready to send'
-                          : '${o.jobId} · try ${o.attempts + 1} ${inDuration(o.nextAttemptAt, now)}'
+                          ? '${o.ref.id} · ready to send'
+                          : '${o.ref.id} · try ${o.attempts + 1} ${inDuration(o.nextAttemptAt, now)}'
                                 '${o.lastError == null ? '' : ' · ${o.lastError}'}',
                     ),
                     trailing: const Icon(Icons.chevron_right_rounded),
@@ -178,18 +190,18 @@ class SyncPage extends ConsumerWidget {
                 child: Card(
                   child: ListTile(
                     leading: Icon(
-                      u.id.endsWith('.png')
+                      u.fileId!.endsWith('.png')
                           ? Icons.draw_rounded
                           : Icons.photo_outlined,
                     ),
                     title: Text(
-                      '${u.id.endsWith('.png') ? 'Signature' : 'Photo'} · '
-                      '${(u.bytes / 1024).toStringAsFixed(0)} KB',
+                      '${u.fileId!.endsWith('.png') ? 'Signature' : 'Photo'} · '
+                      '${((files[u.fileId]?.bytes ?? 0) / 1024).toStringAsFixed(0)} KB',
                     ),
                     subtitle: Text(
                       u.attempts == 0
-                          ? '${u.jobId} · ready to upload'
-                          : '${u.jobId} · try ${u.attempts + 1} ${inDuration(u.nextAttemptAt, now)}',
+                          ? '${u.ref.id} · ready to upload'
+                          : '${u.ref.id} · try ${u.attempts + 1} ${inDuration(u.nextAttemptAt, now)}',
                     ),
                   ),
                 ),

@@ -273,6 +273,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.2.0"
+  field_log_demo:
+    dependency: "direct main"
+    description:
+      path: "packages/field_log_demo"
+      relative: true
+    source: path
+    version: "1.0.0"
   field_log_server:
     dependency: "direct dev"
     description:
@@ -283,10 +290,19 @@ packages:
   field_sync:
     dependency: "direct main"
     description:
-      path: "packages/field_sync"
-      relative: true
-    source: path
-    version: "1.0.0"
+      name: field_sync
+      sha256: "6a3baa7193d997bb4adcbb2a8e8a8f31c8f62d2d999b394c84aa751687a7f614"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.0"
+  field_sync_drift:
+    dependency: "direct main"
+    description:
+      name: field_sync_drift
+      sha256: "54cc49d70cca6d04cccb8745c320f33662c727d5e0a740ca26594a138ae2d696"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.0"
   file:
     dependency: transitive
     description:

@@ -1,5 +1,4 @@
-import 'dart:convert';
-
+import 'package:field_log_demo/field_log_demo.dart';
 import 'package:field_sync/field_sync.dart';
 
 enum JobStatus {
@@ -25,9 +24,6 @@ enum JobStatus {
 
 enum Priority { high, normal, low }
 
-/// Where a job stands with the server.
-enum SyncState { synced, pending, failed, conflict }
-
 class ChecklistItem {
   const ChecklistItem(this.id, this.label, this.type);
   final String id;
@@ -37,25 +33,16 @@ class ChecklistItem {
   String get field => 'a.$id';
 }
 
-/// A job as the UI sees it: the local fields plus its sync state.
+/// A job as the UI sees it: a synced record with typed fields.
 class Job {
-  const Job({
-    required this.id,
-    required this.fields,
-    required this.version,
-    required this.syncState,
-    this.serverCopy,
-    this.base = const {},
-  });
+  const Job(this.record);
 
-  final String id;
-  final Fields fields;
-  final Fields base;
-  final int version;
-  final SyncState syncState;
+  final SyncedRecord record;
 
-  /// Set when [syncState] is [SyncState.conflict].
-  final SyncRecord? serverCopy;
+  String get id => record.id;
+  Fields get fields => record.fields;
+  SyncState get syncState => record.state;
+  RecordConflict? get conflict => record.conflict;
 
   String get title => fields['title'] as String? ?? id;
   String get customer => fields['customer'] as String? ?? '';
@@ -100,32 +87,4 @@ class Job {
         ...(fields[item.field] as List? ?? const []).cast<String>(),
     ?signature,
   };
-
-  static Job fromRow({
-    required String id,
-    required String data,
-    required String base,
-    required int version,
-    required String? conflict,
-    required bool hasPending,
-    required bool hasFailed,
-  }) {
-    final server = conflict == null
-        ? null
-        : SyncRecord.fromJson(jsonDecode(conflict) as Map<String, Object?>);
-    return Job(
-      id: id,
-      fields: jsonDecode(data) as Map<String, Object?>,
-      base: jsonDecode(base) as Map<String, Object?>,
-      version: version,
-      serverCopy: server,
-      syncState: server != null
-          ? SyncState.conflict
-          : hasFailed
-          ? SyncState.failed
-          : hasPending
-          ? SyncState.pending
-          : SyncState.synced,
-    );
-  }
 }

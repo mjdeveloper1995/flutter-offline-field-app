@@ -2,18 +2,16 @@ import 'dart:convert';
 
 import 'package:field_log_server/server.dart';
 import 'package:field_sync/field_sync.dart';
+import 'package:field_sync/testing.dart';
 import 'package:shelf/shelf.dart';
 import 'package:test/test.dart';
 
 void main() {
-  late SyncServer sync;
+  late InMemorySyncServer sync;
   late Handler handler;
 
   setUp(() {
-    sync = SyncServer()
-      ..seed([
-        {'id': 'J1', 'status': 'todo'},
-      ]);
+    sync = InMemorySyncServer()..edit('jobs', 'J1', {'status': 'todo'});
     handler = buildHandler(sync);
   });
 
@@ -44,10 +42,10 @@ void main() {
     expect(body['ok'], true);
   });
 
-  test('pull returns all records from cursor 0', () async {
-    final (status, body) = await call('GET', '/pull?cursor=0');
+  test('pull returns all records from the start', () async {
+    final (status, body) = await call('GET', '/pull');
     expect(status, 200);
-    expect(PullResponse.fromJson(body).records.single.id, 'J1');
+    expect(PullPage.fromJson(body).records.single.ref.id, 'J1');
   });
 
   test('push accepted returns 200 with the new record', () async {
@@ -55,9 +53,9 @@ void main() {
       'POST',
       '/push',
       const PushRequest(
-        id: 'J1',
+        ref: RecordRef('jobs', 'J1'),
         baseVersion: 1,
-        changes: {'status': 'done'},
+        patch: FieldPatch(set: {'status': 'done'}),
         idempotencyKey: 'a',
       ).toJson(),
     );
@@ -66,14 +64,14 @@ void main() {
   });
 
   test('push on a stale version returns 409 with the server copy', () async {
-    sync.edit('J1', {'notes': 'x'});
+    sync.edit('jobs', 'J1', {'notes': 'x'});
     final (status, body) = await call(
       'POST',
       '/push',
       const PushRequest(
-        id: 'J1',
+        ref: RecordRef('jobs', 'J1'),
         baseVersion: 1,
-        changes: {'status': 'done'},
+        patch: FieldPatch(set: {'status': 'done'}),
         idempotencyKey: 'b',
       ).toJson(),
     );
@@ -95,7 +93,11 @@ void main() {
       ),
     );
     expect(res.statusCode, 204);
-    expect(sync.photos['p1.jpg'], 500);
+    expect(sync.files['p1.jpg'], hasLength(500));
+  });
+
+  test('admin edit of an unknown job returns 404', () async {
+    expect((await call('POST', '/admin/edit/J9', {'a': 1})).$1, 404);
   });
 
   test('admin edit bumps the version', () async {

@@ -1,22 +1,30 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:field_log_demo/field_log_demo.dart';
 import 'package:field_sync/field_sync.dart';
+import 'package:field_sync/testing.dart';
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 
-/// HTTP API around [SyncServer].
+/// HTTP API around field_sync's [InMemorySyncServer].
 ///
 ///   GET  /health
-///   GET  /pull?cursor=N            -> PullResponse
+///   GET  /pull?cursor=N            -> PullPage
 ///   POST /push                     -> PushResult (200 accepted, 409 conflict)
 ///   PUT  /files/:id                -> 204
 ///   POST /admin/edit/:id           -> SyncRecord (play "the office")
-Handler buildHandler(SyncServer sync) {
+Handler buildHandler(InMemorySyncServer sync) {
   final router = Router()
-    ..get('/health', (Request _) => _json({'ok': true, 'cursor': sync.cursor}))
+    ..get(
+      '/health',
+      (Request _) => _json({'ok': true, 'records': sync.records.length}),
+    )
     ..get('/pull', (Request req) {
-      final cursor = int.tryParse(req.url.queryParameters['cursor'] ?? '0');
-      if (cursor == null || cursor < 0) return _error(400, 'Bad cursor');
+      final cursor = req.url.queryParameters['cursor'];
+      if (cursor != null && !RegExp(r'^\d{1,15}$').hasMatch(cursor)) {
+        return _error(400, 'Bad cursor');
+      }
       return _json(sync.pull(cursor).toJson());
     })
     ..post('/push', (Request req) async {
@@ -32,26 +40,29 @@ Handler buildHandler(SyncServer sync) {
           result.toJson(),
           status: result is PushConflict ? 409 : 200,
         );
-      } on PermanentSyncException catch (e) {
-        return _error(404, e.message);
+      } on SyncRejectedException catch (e) {
+        return _error(422, e.message);
       }
     })
     ..put('/files/<id>', (Request req, String id) async {
       if (!RegExp(r'^[\w.-]{1,80}$').hasMatch(id)) return _error(400, 'Bad id');
-      var size = 0;
+      final bytes = BytesBuilder(copy: false);
       await for (final chunk in req.read()) {
-        size += chunk.length;
-        if (size > 10 * 1024 * 1024) return _error(413, 'File too large');
+        bytes.add(chunk);
+        if (bytes.length > 10 * 1024 * 1024) {
+          return _error(413, 'File too large');
+        }
       }
-      sync.putPhoto(id, size);
+      sync.putFile(id, bytes.takeBytes());
       return Response(204);
     })
     ..post('/admin/edit/<id>', (Request req, String id) async {
+      if (sync.read(jobsCollection, id) == null) {
+        return _error(404, 'Unknown job $id');
+      }
       try {
-        final record = sync.edit(id, await _body(req));
+        final record = sync.edit(jobsCollection, id, await _body(req));
         return _json(record.toJson());
-      } on PermanentSyncException catch (e) {
-        return _error(404, e.message);
       } on Object {
         return _error(400, 'Bad edit');
       }

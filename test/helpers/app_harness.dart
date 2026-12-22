@@ -9,10 +9,11 @@ import 'package:field_log/data/database.dart';
 import 'package:field_log/data/file_store.dart';
 import 'package:field_log/providers.dart';
 import 'package:field_log/services/photo_source.dart';
-import 'package:field_log/sync/network_simulator.dart';
-import 'package:field_log/sync/sync_api.dart';
-import 'package:field_log/sync/sync_engine.dart';
+import 'package:field_log/sync/network_mode.dart';
+import 'package:field_log_demo/field_log_demo.dart';
 import 'package:field_sync/field_sync.dart';
+import 'package:field_sync/testing.dart';
+import 'package:field_sync_drift/field_sync_drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -27,29 +28,32 @@ class FakePhotoSource implements PhotoSource {
 class AppHarness {
   AppHarness({DateTime? now}) : now = now ?? DateTime(2026, 12, 14, 8, 30) {
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
-    server = SyncServer(clock: () => this.now)..seed(demoJobs(this.now));
+    seedDemoJobs(server, this.now);
     db = AppDatabase(NativeDatabase.memory());
     container = ProviderContainer(
       overrides: [
         databaseProvider.overrideWithValue(db),
+        syncStoreProvider.overrideWithValue(store),
         fileStoreProvider.overrideWithValue(files),
         demoServerProvider.overrideWithValue(server),
         clockProvider.overrideWithValue(() => this.now),
         autoSyncProvider.overrideWithValue(false),
         photoSourceProvider.overrideWithValue(photos),
-        syncApiProvider.overrideWith(
-          (ref) => SimulatedNetworkApi(
-            InMemorySyncApi(server),
-            mode: () => ref.read(networkModeProvider),
-            latency: false,
-          ),
-        ),
+        networkProvider.overrideWith((ref) {
+          final network = SimulatedNetwork(server.transport);
+          ref.listen(
+            networkModeProvider,
+            (_, mode) => network.condition = mode.condition,
+          );
+          return network;
+        }),
       ],
     );
   }
 
   DateTime now;
-  late final SyncServer server;
+  final server = InMemorySyncServer();
+  final store = DriftSyncStore(NativeDatabase.memory());
   late final AppDatabase db;
   late final ProviderContainer container;
   final files = MemoryFileStore();
@@ -58,7 +62,7 @@ class AppHarness {
   set mode(NetworkMode m) =>
       container.read(networkModeProvider.notifier).set(m);
 
-  Future<SyncReport> sync() => container.read(syncEngineProvider).run();
+  Future<SyncReport> sync() => container.read(fieldSyncProvider).syncNow();
 
   /// Pumps the app at [location]. Real async work (database) runs inside
   /// runAsync, so call this from testWidgets.
@@ -92,7 +96,10 @@ class AppHarness {
 
   Future<void> dispose(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox());
-    container.dispose();
+    await tester.runAsync(() async {
+      container.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    });
     // Let drift's stream-query cleanup timers run in fake time. The
     // in-memory database is simply dropped with the test.
     await tester.pump(const Duration(seconds: 1));

@@ -50,4 +50,4 @@ app.*.map.json
 # Local sync server data
 server/data.json
 server/.dart_tool/
-packages/field_sync/.dart_tool/
+packages/field_log_demo/.dart_tool/

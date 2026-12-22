@@ -47,8 +47,10 @@ dependencies:
   image_picker: ^1.2.4
   geolocator: ^14.0.1
   connectivity_plus: ^7.3.2
-  field_sync:
-    path: packages/field_sync
+  field_sync: ^0.1.0
+  field_sync_drift: ^0.1.0
+  field_log_demo:
+    path: packages/field_log_demo
 
 dev_dependencies:
   flutter_test:

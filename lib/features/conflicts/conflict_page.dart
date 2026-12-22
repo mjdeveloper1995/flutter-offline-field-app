@@ -25,10 +25,10 @@ class _ConflictPageState extends ConsumerState<ConflictPage> {
   @override
   Widget build(BuildContext context) {
     final job = ref.watch(jobProvider(widget.jobId)).value;
-    final server = job?.serverCopy;
+    final conflict = job?.conflict;
     final text = Theme.of(context).textTheme;
 
-    if (job == null || server == null) {
+    if (job == null || conflict == null) {
       return Scaffold(
         appBar: AppBar(
           leading: BackButton(
@@ -39,15 +39,12 @@ class _ConflictPageState extends ConsumerState<ConflictPage> {
       );
     }
 
-    final merge = threeWayMerge(
-      base: job.base,
-      local: job.fields,
-      remote: server.fields,
-    );
-    final autoMerged = diffFields(
-      job.base,
-      server.fields,
-    ).keys.where((k) => !merge.conflicts.any((c) => c.field == k)).length;
+    if (conflict.isDeleteConflict) return _DeletedPage(job, conflict);
+
+    final autoMerged = FieldPatch.between(
+      conflict.base ?? const {},
+      conflict.remote!,
+    ).set.keys.where((k) => !conflict.fields.any((c) => c.field == k)).length;
 
     return Scaffold(
       appBar: AppBar(
@@ -58,7 +55,7 @@ class _ConflictPageState extends ConsumerState<ConflictPage> {
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         children: [
           Text(
-            '${merge.conflicts.length == 1 ? 'One field was' : '${merge.conflicts.length} fields were'} '
+            '${conflict.fields.length == 1 ? 'One field was' : '${conflict.fields.length} fields were'} '
             'changed both here and on the server. Pick which one to keep.',
             style: text.bodyLarge,
           ),
@@ -83,7 +80,7 @@ class _ConflictPageState extends ConsumerState<ConflictPage> {
             ),
           ],
           const SizedBox(height: 16),
-          for (final c in merge.conflicts) ...[
+          for (final c in conflict.fields) ...[
             Text(
               fieldLabel(c.field, job),
               style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
@@ -95,7 +92,7 @@ class _ConflictPageState extends ConsumerState<ConflictPage> {
                   child: _Choice(
                     label: 'On this phone',
                     icon: Icons.smartphone_rounded,
-                    value: fieldValue(c.field, c.local),
+                    value: fieldValue(c.field, c.local.value),
                     selected: !_useServer.contains(c.field),
                     onTap: () => setState(() => _useServer.remove(c.field)),
                   ),
@@ -105,7 +102,7 @@ class _ConflictPageState extends ConsumerState<ConflictPage> {
                   child: _Choice(
                     label: 'On the server',
                     icon: Icons.cloud_outlined,
-                    value: fieldValue(c.field, c.remote),
+                    value: fieldValue(c.field, c.remote.value),
                     selected: _useServer.contains(c.field),
                     onTap: () => setState(() => _useServer.add(c.field)),
                   ),
@@ -127,14 +124,14 @@ class _ConflictPageState extends ConsumerState<ConflictPage> {
                     minimumSize: const Size.fromHeight(50),
                   ),
                   onPressed: () => setState(
-                    () => _useServer.length == merge.conflicts.length
+                    () => _useServer.length == conflict.fields.length
                         ? _useServer.clear()
                         : _useServer.addAll(
-                            merge.conflicts.map((c) => c.field),
+                            conflict.fields.map((c) => c.field),
                           ),
                   ),
                   child: Text(
-                    _useServer.length == merge.conflicts.length
+                    _useServer.length == conflict.fields.length
                         ? 'Keep all mine'
                         : 'Use all server',
                   ),
@@ -146,7 +143,7 @@ class _ConflictPageState extends ConsumerState<ConflictPage> {
                   style: FilledButton.styleFrom(
                     minimumSize: const Size.fromHeight(50),
                   ),
-                  onPressed: () => _save(job),
+                  onPressed: () => _save(conflict),
                   child: const Text('Save and sync'),
                 ),
               ),
@@ -157,10 +154,65 @@ class _ConflictPageState extends ConsumerState<ConflictPage> {
     );
   }
 
-  Future<void> _save(Job job) async {
-    await ref.read(jobRepositoryProvider).resolveConflict(job.id, _useServer);
-    if (mounted) context.go('/job/${job.id}');
+  Future<void> _save(RecordConflict conflict) async {
+    try {
+      await ref
+          .read(jobRepositoryProvider)
+          .resolveConflict(conflict, _useServer);
+    } on StaleConflictException {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('The job just changed again. Check it once more.'),
+        ),
+      );
+      return;
+    }
+    if (mounted) context.go('/job/${conflict.ref.id}');
   }
+}
+
+/// The office deleted a job that was edited on this phone.
+class _DeletedPage extends ConsumerWidget {
+  const _DeletedPage(this.job, this.conflict);
+  final Job job;
+  final RecordConflict conflict;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Scaffold(
+    appBar: AppBar(
+      leading: BackButton(onPressed: () => context.go('/job/${job.id}')),
+      title: Text('Review ${job.id}'),
+    ),
+    body: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'The office deleted this job, but you changed it on this phone.',
+            style: Theme.of(context).textTheme.bodyLarge,
+          ),
+          const SizedBox(height: 24),
+          FilledButton(
+            onPressed: () async {
+              await ref.read(fieldSyncProvider).keepLocal(conflict);
+              if (context.mounted) context.go('/job/${job.id}');
+            },
+            child: const Text('Keep the job'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton(
+            onPressed: () async {
+              await ref.read(fieldSyncProvider).keepRemote(conflict);
+              if (context.mounted) context.go('/');
+            },
+            child: const Text('Delete it here too'),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _Choice extends StatelessWidget {

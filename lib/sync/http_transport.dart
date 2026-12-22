@@ -1,47 +1,11 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:field_sync/field_sync.dart';
 
-/// What the app needs from a server.
-abstract class SyncApi {
-  Future<PushResult> push(PushRequest request);
-  Future<PullResponse> pull(int cursor);
-  Future<void> uploadFile(String id, Uint8List bytes);
-}
-
-/// Talks to the in-memory [SyncServer] through a JSON round trip, so demo
-/// mode exercises the same wire format as the real server.
-class InMemorySyncApi implements SyncApi {
-  InMemorySyncApi(this.server);
-  final SyncServer server;
-
-  static Map<String, Object?> _wire(Map<String, Object?> json) =>
-      jsonDecode(jsonEncode(json)) as Map<String, Object?>;
-
-  @override
-  Future<PushResult> push(PushRequest request) async {
-    try {
-      final result = server.push(PushRequest.fromJson(_wire(request.toJson())));
-      return PushResult.fromJson(_wire(result.toJson()));
-    } on PermanentSyncException {
-      rethrow;
-    }
-  }
-
-  @override
-  Future<PullResponse> pull(int cursor) async =>
-      PullResponse.fromJson(_wire(server.pull(cursor).toJson()));
-
-  @override
-  Future<void> uploadFile(String id, Uint8List bytes) async =>
-      server.putPhoto(id, bytes.length);
-}
-
 /// Talks to the Dart server in `server/`.
-class HttpSyncApi implements SyncApi {
-  HttpSyncApi(String baseUrl, {Dio? dio})
+class HttpSyncTransport implements SyncTransport {
+  HttpSyncTransport(String baseUrl, {Dio? dio})
     : _dio =
           dio ??
           Dio(
@@ -58,9 +22,10 @@ class HttpSyncApi implements SyncApi {
     try {
       return await body();
     } on DioException catch (e) {
+      // Never reached the server.
       if (e.type == DioExceptionType.connectionError ||
           e.type == DioExceptionType.connectionTimeout) {
-        throw NoConnectionException('Network error (${e.type.name})');
+        throw SyncUnavailableException('Network error (${e.type.name})');
       }
       final code = e.response?.statusCode;
       if (code != null &&
@@ -68,9 +33,9 @@ class HttpSyncApi implements SyncApi {
           code < 500 &&
           code != 408 &&
           code != 429) {
-        throw PermanentSyncException('HTTP $code: ${e.response?.data}');
+        throw SyncRejectedException('HTTP $code: ${e.response?.data}');
       }
-      throw TransientSyncException(
+      throw HttpSyncException(
         code == null ? 'Network error (${e.type.name})' : 'HTTP $code',
       );
     }
@@ -82,7 +47,6 @@ class HttpSyncApi implements SyncApi {
       '/push',
       data: request.toJson(),
       options: Options(
-        headers: {'Idempotency-Key': request.idempotencyKey},
         // 409 is a normal answer here: it carries the server copy.
         validateStatus: (s) => s == 200 || s == 409,
       ),
@@ -91,18 +55,18 @@ class HttpSyncApi implements SyncApi {
   });
 
   @override
-  Future<PullResponse> pull(int cursor) => _call(() async {
+  Future<PullPage> pull(String? cursor) => _call(() async {
     final res = await _dio.get<Map<String, Object?>>(
       '/pull',
-      queryParameters: {'cursor': cursor},
+      queryParameters: {'cursor': ?cursor},
     );
-    return PullResponse.fromJson(res.data!);
+    return PullPage.fromJson(res.data!);
   });
 
   @override
-  Future<void> uploadFile(String id, Uint8List bytes) => _call(() async {
+  Future<void> uploadFile(String fileId, Uint8List bytes) => _call(() async {
     await _dio.put<void>(
-      '/files/$id',
+      '/files/$fileId',
       data: Stream.fromIterable([bytes]),
       options: Options(
         headers: {
@@ -112,4 +76,12 @@ class HttpSyncApi implements SyncApi {
       ),
     );
   });
+}
+
+/// A failure that is worth retrying: a timeout or a server error.
+class HttpSyncException implements Exception {
+  const HttpSyncException(this.message);
+  final String message;
+  @override
+  String toString() => message;
 }
